@@ -49,6 +49,20 @@ class Employee {
     );
   }
 
+  factory Employee.fromApiJson(Map<String, dynamic> json) {
+    return Employee(
+      id: json['id'] as int?,
+      name: json['name'] as String,
+      email: json['email'] as String,
+      phone: json['phone'] as String,
+      password: '',
+      position: json['position'] as String?,
+      department: json['department'] as String?,
+      photoPath: json['photoPath'] as String?,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+
   Employee copyWith({
     int? id,
     String? name,

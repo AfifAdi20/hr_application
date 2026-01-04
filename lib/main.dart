@@ -12,7 +12,7 @@ void main() async {
   if (!kIsWeb) {
     DatabaseHelper.instance; // This will trigger initialization
   }
-  
+
   runApp(const MyApp());
 }
 
@@ -37,9 +37,7 @@ class MyApp extends StatelessWidget {
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           filled: true,
         ),
       ),
@@ -68,7 +66,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
   Future<void> _checkLoginStatus() async {
     final prefs = await SharedPreferences.getInstance();
     final isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
-    
+
     if (mounted) {
       setState(() {
         _isLoggedIn = isLoggedIn;
@@ -80,11 +78,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return _isLoggedIn ? const MainScreen() : const LoginScreen();

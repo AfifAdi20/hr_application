@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:email_validator/email_validator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import 'main_screen.dart';
 import 'register_screen.dart';
-import '../database/storage_helper.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -33,42 +36,50 @@ class _LoginScreenState extends State<LoginScreen> {
       });
 
       try {
-        // Verifikasi login dari storage
-        final employee = await StorageHelper.instance.verifyLogin(
-          _emailController.text,
-          _passwordController.text,
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/auth/login');
+        final resp = await http.post(
+          url,
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'email': _emailController.text.trim(),
+            'password': _passwordController.text,
+          }),
         );
 
-        if (employee != null) {
-          // Simpan status login
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool('isLoggedIn', true);
-          await prefs.setString('email', employee.email);
-          await prefs.setString('name', employee.name);
-          if (employee.id != null) {
-            await prefs.setInt('employeeId', employee.id!);
-          }
+        final Map<String, dynamic> body =
+            jsonDecode(resp.body) as Map<String, dynamic>;
 
-          if (mounted) {
-            setState(() {
-              _isLoading = false;
-            });
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (context) => const MainScreen()),
-            );
-          }
-        } else {
-          if (mounted) {
-            setState(() {
-              _isLoading = false;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Email atau password salah'),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          final msg = (body['error'] is Map && (body['error']['message'] != null))
+              ? body['error']['message'].toString()
+              : 'Login gagal';
+          throw Exception(msg);
+        }
+
+        final data = body['data'] as Map<String, dynamic>;
+        final token = data['token']?.toString();
+        final employee = data['employee'] as Map<String, dynamic>;
+
+        if (token == null || token.isEmpty) {
+          throw Exception('Token tidak ditemukan');
+        }
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('isLoggedIn', true);
+        await prefs.setString('token', token);
+        await prefs.setString('email', employee['email']?.toString() ?? '');
+        await prefs.setString('name', employee['name']?.toString() ?? '');
+        if (employee['id'] != null) {
+          await prefs.setInt('employeeId', (employee['id'] as num).toInt());
+        }
+
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (context) => const MainScreen()),
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -107,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 20),
                 // Title
                 Text(
-                  'Human Resource',
+                  'Smart Employee',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: Theme.of(context).colorScheme.primary,

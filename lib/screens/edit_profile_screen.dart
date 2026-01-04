@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import '../models/employee_model.dart';
-import '../database/storage_helper.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
@@ -39,28 +41,47 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final email = prefs.getString('email');
-      
-      if (email != null) {
-        final employee = await StorageHelper.instance.getEmployeeByEmail(email);
-        if (employee != null) {
-          setState(() {
-            _currentEmployee = employee;
-            _nameController.text = employee.name;
-            _emailController.text = employee.email;
-            _phoneController.text = employee.phone;
-            _positionController.text = employee.position ?? '';
-            _departmentController.text = employee.department ?? '';
-            _currentPhotoPath = employee.photoPath;
-            _isLoading = false;
-          });
-          return;
-        }
+      final employeeId = prefs.getInt('employeeId');
+      final token = await AuthStorage.getToken();
+
+      if (employeeId == null || token == null || token.isEmpty) {
+        throw Exception('Silakan login kembali');
       }
-      
-      setState(() {
-        _isLoading = false;
-      });
+
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/employees/$employeeId');
+      final resp = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final Map<String, dynamic> body =
+          jsonDecode(resp.body) as Map<String, dynamic>;
+
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        final msg = (body['error'] is Map && (body['error']['message'] != null))
+            ? body['error']['message'].toString()
+            : 'Gagal memuat data karyawan';
+        throw Exception(msg);
+      }
+
+      final employeeJson = body['data'] as Map<String, dynamic>;
+      final employee = Employee.fromApiJson(employeeJson);
+
+      if (mounted) {
+        setState(() {
+          _currentEmployee = employee;
+          _nameController.text = employee.name;
+          _emailController.text = employee.email;
+          _phoneController.text = employee.phone;
+          _positionController.text = employee.position ?? '';
+          _departmentController.text = employee.department ?? '';
+          _currentPhotoPath = employee.photoPath;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -165,6 +186,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       });
 
       try {
+        final prefs = await SharedPreferences.getInstance();
+        final employeeId = prefs.getInt('employeeId');
+        final token = await AuthStorage.getToken();
+        if (employeeId == null || token == null || token.isEmpty) {
+          throw Exception('Silakan login kembali');
+        }
+
         // Save image path (in real app, you would upload to server or save to local storage)
         String? photoPath = _currentPhotoPath;
         if (_imageFile != null) {
@@ -177,37 +205,55 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           photoPath = null;
         }
 
-        final updatedEmployee = _currentEmployee!.copyWith(
-          name: _nameController.text,
-          email: _emailController.text,
-          phone: _phoneController.text,
-          position: _positionController.text.isEmpty ? null : _positionController.text,
-          department: _departmentController.text.isEmpty ? null : _departmentController.text,
-          photoPath: photoPath,
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/employees/$employeeId');
+        final resp = await http.put(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'name': _nameController.text.trim(),
+            'phone': _phoneController.text.trim(),
+            'position': _positionController.text.trim().isEmpty
+                ? null
+                : _positionController.text.trim(),
+            'department': _departmentController.text.trim().isEmpty
+                ? null
+                : _departmentController.text.trim(),
+            'photoPath': photoPath,
+          }),
         );
 
-        final success = await StorageHelper.instance.updateEmployee(updatedEmployee);
+        final Map<String, dynamic> body =
+            jsonDecode(resp.body) as Map<String, dynamic>;
 
-        if (success) {
-          // Update SharedPreferences
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('name', updatedEmployee.name);
-          await prefs.setString('email', updatedEmployee.email);
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          final msg = (body['error'] is Map && (body['error']['message'] != null))
+              ? body['error']['message'].toString()
+              : 'Gagal memperbarui profile';
+          throw Exception(msg);
+        }
 
-          if (mounted) {
-            setState(() {
-              _isLoading = false;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Profile berhasil diperbarui'),
-                backgroundColor: Colors.green,
-              ),
-            );
-            Navigator.of(context).pop(true); // Return true to indicate success
-          }
-        } else {
-          throw Exception('Gagal memperbarui profile');
+        final employeeJson = body['data'] as Map<String, dynamic>;
+        final updatedEmployee = Employee.fromApiJson(employeeJson);
+
+        await prefs.setString('name', updatedEmployee.name);
+        await prefs.setString('email', updatedEmployee.email);
+
+        if (mounted) {
+          setState(() {
+            _currentEmployee = updatedEmployee;
+            _currentPhotoPath = updatedEmployee.photoPath;
+            _isLoading = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Profile berhasil diperbarui'),
+              backgroundColor: Colors.green,
+            ),
+          );
+          Navigator.of(context).pop(true); // Return true to indicate success
         }
       } catch (e) {
         if (mounted) {
@@ -364,6 +410,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     // Email Field
                     TextFormField(
                       controller: _emailController,
+                      readOnly: true,
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
                         labelText: 'Email',

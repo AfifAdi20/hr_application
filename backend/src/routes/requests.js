@@ -36,8 +36,8 @@ router.get(
       `;
 
       const rows = status
-        ? await db.all(`${baseSql} WHERE r.status = ? ORDER BY datetime(r.created_at) DESC`, [status])
-        : await db.all(`${baseSql} ORDER BY datetime(r.created_at) DESC`);
+        ? await db.all(`${baseSql} WHERE r.status = ? ORDER BY r.created_at DESC`, [status])
+        : await db.all(`${baseSql} ORDER BY r.created_at DESC`);
 
       return res.json({ data: rows });
     } catch (e) {

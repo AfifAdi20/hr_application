@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/request_model.dart';
-import '../database/storage_helper.dart';
+import 'package:http/http.dart' as http;
+
+import '../config/api_config.dart';
 
 class RequestFormScreen extends StatefulWidget {
   final String requestType; // 'Cuti', 'Izin', 'Lembur'
@@ -118,18 +121,35 @@ class _RequestFormScreenState extends State<RequestFormScreen> {
       });
 
       try {
-        final request = Request(
-          type: widget.requestType,
-          employeeName: _employeeName ?? 'User',
-          employeeEmail: _employeeEmail ?? '',
-          startDate: _formatDate(_startDate),
-          endDate: widget.requestType == 'Cuti' ? _formatDate(_endDate) : null,
-          reason: _reasonController.text,
-          status: 'Pending',
-          createdAt: DateTime.now(),
+        final token = await AuthStorage.getToken();
+        if (token == null || token.isEmpty) {
+          throw Exception('Silakan login kembali');
+        }
+
+        final url = Uri.parse('${ApiConfig.baseUrl}/api/requests');
+        final resp = await http.post(
+          url,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'type': widget.requestType,
+            'startDate': _formatDate(_startDate),
+            'endDate': widget.requestType == 'Cuti' ? _formatDate(_endDate) : null,
+            'reason': _reasonController.text,
+          }),
         );
 
-        await StorageHelper.instance.insertRequest(request);
+        final Map<String, dynamic> body =
+            jsonDecode(resp.body) as Map<String, dynamic>;
+
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          final msg = (body['error'] is Map && (body['error']['message'] != null))
+              ? body['error']['message'].toString()
+              : 'Gagal mengajukan request';
+          throw Exception(msg);
+        }
 
         if (mounted) {
           setState(() {

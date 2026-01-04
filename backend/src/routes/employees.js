@@ -11,7 +11,7 @@ router.get('/', requireAuth, async (req, res, next) => {
     const rows = await db.all(
       `SELECT id, name, email, phone, position, department, photo_path as photoPath, created_at as createdAt
        FROM employees
-       ORDER BY datetime(created_at) DESC`
+       ORDER BY created_at DESC`
     );
     return res.json({ data: rows });
   } catch (e) {

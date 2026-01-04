@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../config/api_config.dart';
 import '../models/request_model.dart';
-import '../database/storage_helper.dart';
 import 'request_form_screen.dart';
 
 class RequestScreen extends StatefulWidget {
@@ -12,6 +16,7 @@ class RequestScreen extends StatefulWidget {
 
 class _RequestScreenState extends State<RequestScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  int _refreshCounter = 0;
 
   @override
   void initState() {
@@ -31,7 +36,9 @@ class _RequestScreenState extends State<RequestScreen> with SingleTickerProvider
   }
 
   Future<void> _refreshRequests() async {
-    setState(() {});
+    setState(() {
+      _refreshCounter++;
+    });
   }
 
   @override
@@ -66,9 +73,21 @@ class _RequestScreenState extends State<RequestScreen> with SingleTickerProvider
       body: TabBarView(
         controller: _tabController,
         children: [
-          _RequestList(status: 'Pending', color: Colors.orange),
-          _RequestList(status: 'Approved', color: Colors.green),
-          _RequestList(status: 'Rejected', color: Colors.red),
+          _RequestList(
+            key: ValueKey('Pending_$_refreshCounter'),
+            status: 'Pending',
+            color: Colors.orange,
+          ),
+          _RequestList(
+            key: ValueKey('Approved_$_refreshCounter'),
+            status: 'Approved',
+            color: Colors.green,
+          ),
+          _RequestList(
+            key: ValueKey('Rejected_$_refreshCounter'),
+            status: 'Rejected',
+            color: Colors.red,
+          ),
         ],
       ),
     );
@@ -157,6 +176,7 @@ class _RequestList extends StatefulWidget {
   final Color color;
 
   const _RequestList({
+    super.key,
     required this.status,
     required this.color,
   });
@@ -181,9 +201,34 @@ class _RequestListState extends State<_RequestList> {
     });
 
     try {
-      final requests = await StorageHelper.instance.getRequestsByStatus(
-        widget.status,
+      final token = await AuthStorage.getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('Silakan login kembali');
+      }
+
+      final url = Uri.parse(
+        '${ApiConfig.baseUrl}/api/requests?status=${Uri.encodeQueryComponent(widget.status)}',
       );
+      final resp = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      final Map<String, dynamic> body =
+          jsonDecode(resp.body) as Map<String, dynamic>;
+
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        final msg = (body['error'] is Map && (body['error']['message'] != null))
+            ? body['error']['message'].toString()
+            : 'Gagal memuat request';
+        throw Exception(msg);
+      }
+
+      final data = (body['data'] as List).cast<Map<String, dynamic>>();
+      final requests = data.map(Request.fromApiJson).toList();
       setState(() {
         _requests = requests;
         _isLoading = false;
@@ -342,24 +387,17 @@ class _RequestListState extends State<_RequestList> {
 
     if (confirmed == true && request.id != null) {
       try {
-        final success = await StorageHelper.instance.updateRequestStatus(
-          request.id!,
-          'Approved',
-        );
+        await _updateStatus(requestId: request.id!, status: 'Approved');
 
-        if (success) {
-          if (mounted) {
-            Navigator.pop(context); // Close detail sheet
-            _loadRequests(); // Refresh list
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Request berhasil disetujui'),
-                backgroundColor: Colors.green,
-              ),
-            );
-          }
-        } else {
-          throw Exception('Gagal menyetujui request');
+        if (mounted) {
+          Navigator.pop(context); // Close detail sheet
+          _loadRequests(); // Refresh list
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Request berhasil disetujui'),
+              backgroundColor: Colors.green,
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -399,24 +437,17 @@ class _RequestListState extends State<_RequestList> {
 
     if (confirmed == true && request.id != null) {
       try {
-        final success = await StorageHelper.instance.updateRequestStatus(
-          request.id!,
-          'Rejected',
-        );
+        await _updateStatus(requestId: request.id!, status: 'Rejected');
 
-        if (success) {
-          if (mounted) {
-            Navigator.pop(context); // Close detail sheet
-            _loadRequests(); // Refresh list
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Request berhasil ditolak'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          }
-        } else {
-          throw Exception('Gagal menolak request');
+        if (mounted) {
+          Navigator.pop(context); // Close detail sheet
+          _loadRequests(); // Refresh list
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Request berhasil ditolak'),
+              backgroundColor: Colors.orange,
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -456,21 +487,17 @@ class _RequestListState extends State<_RequestList> {
 
     if (confirmed == true && request.id != null) {
       try {
-        final success = await StorageHelper.instance.deleteRequest(request.id!);
+        await _deleteRequest(requestId: request.id!);
 
-        if (success) {
-          if (mounted) {
-            Navigator.pop(context); // Close detail sheet
-            _loadRequests(); // Refresh list
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Request berhasil dihapus'),
-                backgroundColor: Colors.green,
-              ),
-            );
-          }
-        } else {
-          throw Exception('Gagal menghapus request');
+        if (mounted) {
+          Navigator.pop(context); // Close detail sheet
+          _loadRequests(); // Refresh list
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Request berhasil dihapus'),
+              backgroundColor: Colors.green,
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -483,6 +510,58 @@ class _RequestListState extends State<_RequestList> {
         }
       }
     }
+  }
+
+  Future<void> _updateStatus({required int requestId, required String status}) async {
+    final token = await AuthStorage.getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Silakan login kembali');
+    }
+
+    final url = Uri.parse('${ApiConfig.baseUrl}/api/requests/$requestId/status');
+    final resp = await http.patch(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'status': status}),
+    );
+
+    final Map<String, dynamic> body =
+        jsonDecode(resp.body) as Map<String, dynamic>;
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      final msg = (body['error'] is Map && (body['error']['message'] != null))
+          ? body['error']['message'].toString()
+          : 'Gagal mengubah status';
+      throw Exception(msg);
+    }
+  }
+
+  Future<void> _deleteRequest({required int requestId}) async {
+    final token = await AuthStorage.getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Silakan login kembali');
+    }
+
+    final url = Uri.parse('${ApiConfig.baseUrl}/api/requests/$requestId');
+    final resp = await http.delete(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+
+    if (resp.statusCode == 204) return;
+
+    final Map<String, dynamic> body =
+        jsonDecode(resp.body) as Map<String, dynamic>;
+    final msg = (body['error'] is Map && (body['error']['message'] != null))
+        ? body['error']['message'].toString()
+        : 'Gagal menghapus request';
+    throw Exception(msg);
   }
 
   void _showRequestDetail(

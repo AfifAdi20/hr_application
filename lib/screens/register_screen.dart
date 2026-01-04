@@ -1,9 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:email_validator/email_validator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import 'main_screen.dart';
-import '../database/storage_helper.dart';
-import '../models/employee_model.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -40,63 +42,80 @@ class _RegisterScreenState extends State<RegisterScreen> {
       });
 
       try {
-        // Cek apakah email sudah terdaftar
-        final emailExists = await StorageHelper.instance.emailExists(
-          _emailController.text,
+        final registerUrl = Uri.parse('${ApiConfig.baseUrl}/api/auth/register');
+        final registerResp = await http.post(
+          registerUrl,
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'name': _nameController.text.trim(),
+            'email': _emailController.text.trim(),
+            'phone': _phoneController.text.trim(),
+            'password': _passwordController.text,
+          }),
         );
-        if (emailExists) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Email sudah terdaftar'),
-                backgroundColor: Colors.red,
-              ),
-            );
-            setState(() {
-              _isLoading = false;
-            });
-            return;
-          }
+
+        final Map<String, dynamic> registerBody =
+            jsonDecode(registerResp.body) as Map<String, dynamic>;
+
+        if (registerResp.statusCode < 200 || registerResp.statusCode >= 300) {
+          final msg = (registerBody['error'] is Map &&
+                  (registerBody['error']['message'] != null))
+              ? registerBody['error']['message'].toString()
+              : 'Registrasi gagal';
+          throw Exception(msg);
         }
 
-        // Buat employee baru
-        final employee = Employee(
-          name: _nameController.text,
-          email: _emailController.text,
-          phone: _phoneController.text,
-          password: _passwordController.text,
-          createdAt: DateTime.now(),
+        // Auto-login after register (because register endpoint does not return token)
+        final loginUrl = Uri.parse('${ApiConfig.baseUrl}/api/auth/login');
+        final loginResp = await http.post(
+          loginUrl,
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'email': _emailController.text.trim(),
+            'password': _passwordController.text,
+          }),
         );
 
-        // Simpan ke storage (SQLite untuk mobile/desktop, SharedPreferences untuk web)
-        final employeeId = await StorageHelper.instance.insertEmployee(
-          employee,
-        );
+        final Map<String, dynamic> loginBody =
+            jsonDecode(loginResp.body) as Map<String, dynamic>;
 
-        if (employeeId > 0) {
-          // Simpan status login
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool('isLoggedIn', true);
-          await prefs.setString('email', _emailController.text);
-          await prefs.setString('name', _nameController.text);
-          await prefs.setInt('employeeId', employeeId);
+        if (loginResp.statusCode < 200 || loginResp.statusCode >= 300) {
+          final msg = (loginBody['error'] is Map && (loginBody['error']['message'] != null))
+              ? loginBody['error']['message'].toString()
+              : 'Login gagal';
+          throw Exception(msg);
+        }
 
-          if (mounted) {
-            setState(() {
-              _isLoading = false;
-            });
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Registrasi berhasil!'),
-                backgroundColor: Colors.green,
-              ),
-            );
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (context) => const MainScreen()),
-            );
-          }
-        } else {
-          throw Exception('Gagal menyimpan data');
+        final data = loginBody['data'] as Map<String, dynamic>;
+        final token = data['token']?.toString();
+        final employee = data['employee'] as Map<String, dynamic>;
+
+        if (token == null || token.isEmpty) {
+          throw Exception('Token tidak ditemukan');
+        }
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('isLoggedIn', true);
+        await prefs.setString('token', token);
+        await prefs.setString('email', employee['email']?.toString() ?? '');
+        await prefs.setString('name', employee['name']?.toString() ?? '');
+        if (employee['id'] != null) {
+          await prefs.setInt('employeeId', (employee['id'] as num).toInt());
+        }
+
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Registrasi berhasil!'),
+              backgroundColor: Colors.green,
+            ),
+          );
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (context) => const MainScreen()),
+          );
         }
       } catch (e) {
         if (mounted) {

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import '../database/storage_helper.dart';
+import 'package:http/http.dart' as http;
+
+import '../config/api_config.dart';
 import '../models/employee_model.dart';
 import '../models/request_model.dart';
 
@@ -31,8 +35,62 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     });
 
     try {
-      final employees = await StorageHelper.instance.getAllEmployees();
-      final requests = await StorageHelper.instance.getAllRequests();
+      final token = await AuthStorage.getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('Silakan login kembali');
+      }
+
+      final employeesUrl = Uri.parse('${ApiConfig.baseUrl}/api/employees');
+      final requestsUrl = Uri.parse('${ApiConfig.baseUrl}/api/requests');
+
+      final results = await Future.wait([
+        http.get(
+          employeesUrl,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ),
+        http.get(
+          requestsUrl,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ),
+      ]);
+
+      final employeesResp = results[0];
+      final requestsResp = results[1];
+
+      final Map<String, dynamic> employeesBody =
+          jsonDecode(employeesResp.body) as Map<String, dynamic>;
+      final Map<String, dynamic> requestsBody =
+          jsonDecode(requestsResp.body) as Map<String, dynamic>;
+
+      if (employeesResp.statusCode < 200 || employeesResp.statusCode >= 300) {
+        final msg = (employeesBody['error'] is Map &&
+                (employeesBody['error']['message'] != null))
+            ? employeesBody['error']['message'].toString()
+            : 'Gagal memuat data karyawan';
+        throw Exception(msg);
+      }
+
+      if (requestsResp.statusCode < 200 || requestsResp.statusCode >= 300) {
+        final msg = (requestsBody['error'] is Map &&
+                (requestsBody['error']['message'] != null))
+            ? requestsBody['error']['message'].toString()
+            : 'Gagal memuat data request';
+        throw Exception(msg);
+      }
+
+      final employeesData =
+          (employeesBody['data'] as List).cast<Map<String, dynamic>>();
+      final requestsData =
+          (requestsBody['data'] as List).cast<Map<String, dynamic>>();
+
+      final employees = employeesData.map(Employee.fromApiJson).toList();
+      final requests = requestsData.map(Request.fromApiJson).toList();
       
       setState(() {
         _employees = employees;

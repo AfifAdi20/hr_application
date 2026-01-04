@@ -49,6 +49,20 @@ class Request {
     );
   }
 
+  factory Request.fromApiJson(Map<String, dynamic> json) {
+    return Request(
+      id: json['id'] as int?,
+      type: json['type'] as String,
+      employeeName: json['employeeName'] as String,
+      employeeEmail: json['employeeEmail'] as String,
+      startDate: json['startDate'] as String,
+      endDate: json['endDate'] as String?,
+      reason: json['reason'] as String,
+      status: json['status'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+
   Request copyWith({
     int? id,
     String? type,

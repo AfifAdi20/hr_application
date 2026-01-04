@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 import 'login_screen.dart';
 import 'edit_profile_screen.dart';
-import '../database/storage_helper.dart';
+import '../config/api_config.dart';
 import '../models/employee_model.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -26,15 +28,31 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _loadEmployeeData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final email = prefs.getString('email');
+      final employeeId = prefs.getInt('employeeId');
+      final token = await AuthStorage.getToken();
 
-      if (email != null) {
-        final employee = await StorageHelper.instance.getEmployeeByEmail(email);
-        if (mounted) {
-          setState(() {
-            _currentEmployee = employee;
-          });
-        }
+      if (employeeId == null || token == null || token.isEmpty) return;
+
+      final url = Uri.parse('${ApiConfig.baseUrl}/api/employees/$employeeId');
+      final resp = await http.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return;
+
+      final Map<String, dynamic> body =
+          jsonDecode(resp.body) as Map<String, dynamic>;
+      final employeeJson = body['data'] as Map<String, dynamic>;
+      final employee = Employee.fromApiJson(employeeJson);
+
+      if (mounted) {
+        setState(() {
+          _currentEmployee = employee;
+        });
       }
     } catch (e) {
       // Handle error silently
@@ -103,6 +121,8 @@ class _AccountScreenState extends State<AccountScreen> {
     await prefs.setBool('isLoggedIn', false);
     await prefs.remove('email');
     await prefs.remove('name');
+    await prefs.remove('employeeId');
+    await prefs.remove('token');
 
     if (context.mounted) {
       Navigator.of(context).pushAndRemoveUntil(
