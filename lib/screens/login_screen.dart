@@ -50,7 +50,8 @@ class _LoginScreenState extends State<LoginScreen> {
             jsonDecode(resp.body) as Map<String, dynamic>;
 
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
-          final msg = (body['error'] is Map && (body['error']['message'] != null))
+          final msg =
+              (body['error'] is Map && (body['error']['message'] != null))
               ? body['error']['message'].toString()
               : 'Login gagal';
           throw Exception(msg);
